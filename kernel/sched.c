@@ -147,7 +147,7 @@ int sys_pause(void)
 	schedule();
 	return 0;
 }
-
+// 将当前进程挂到等待队列
 void sleep_on(struct task_struct **p)
 {
 	struct task_struct *tmp;

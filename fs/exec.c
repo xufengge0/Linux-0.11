@@ -43,11 +43,27 @@ extern int sys_close(int fd);
  * memory and creates the pointer tables from them, and puts their
  * addresses on the "stack", returning the new stack pointer value.
  */
+// 创建参数和环境变量的指针表
+// 低地址
+// ┌───────────┐
+// │   argc    │  ← sp（返回值）
+// │   argv    │
+// │   envp    │
+// ├───────────┤
+// │ argv[0] ──┼─→ "arg0"
+// │ argv[1] ──┼─→ "arg1"
+// │ NULL      │
+// ├───────────┤
+// │ envp[0] ──┼─→ "env0"
+// │ envp[1] ──┼─→ "env1"
+// │ NULL      │
+// └───────────┘
+// 高地址
 static unsigned long * create_tables(char * p,int argc,int envc)
 {
 	unsigned long *argv,*envp;
 	unsigned long * sp;
-
+    // sp 指向栈顶
 	sp = (unsigned long *) (0xfffffffc & (unsigned long) p);
 	sp -= envc+1;
 	envp = sp;
@@ -58,7 +74,7 @@ static unsigned long * create_tables(char * p,int argc,int envc)
 	put_fs_long((unsigned long)argc,--sp);
 	while (argc-->0) {
 		put_fs_long((unsigned long) p,argv++);
-		while (get_fs_byte(p++)) /* nothing */ ;
+		while (get_fs_byte(p++)) /* nothing */ ;//让 p 跑过当前字符串，指向下一个字符串开头
 	}
 	put_fs_long(0,argv);
 	while (envc-->0) {
@@ -72,6 +88,7 @@ static unsigned long * create_tables(char * p,int argc,int envc)
 /*
  * count() counts the number of arguments/envelopes
  */
+// 计算参数个数
 static int count(char ** argv)
 {
 	int i=0;
@@ -101,46 +118,51 @@ static int count(char ** argv)
  * it is expensive to load a segment register, we try to avoid calling
  * set_fs() unless we absolutely have to.
  */
+// 把 argv（或者 envp）指向的字符串拷贝到新进程的page
+// page 是新分配的内存页数组，每个元素指向一页内存
+// p 是128KB缓冲区的当前位置。初始值为128KB
 static unsigned long copy_strings(int argc,char ** argv,unsigned long *page,
 		unsigned long p, int from_kmem)
 {
 	char *tmp, *pag=NULL;
 	int len, offset = 0;
 	unsigned long old_fs, new_fs;
-
+// 内核态时：ds 指向内核态 fs指向用户态
+// 用户态时：ds 指向用户态 fs指向用户态
 	if (!p)
 		return 0;	/* bullet-proofing */
-	new_fs = get_ds();
-	old_fs = get_fs();
+	new_fs = get_ds();//内核数据
+	old_fs = get_fs();//用户数据
 	if (from_kmem==2)
 		set_fs(new_fs);
 	while (argc-- > 0) {
-		if (from_kmem == 1)
+		if (from_kmem == 1)//切换到内核
 			set_fs(new_fs);
-		if (!(tmp = (char *)get_fs_long(((unsigned long *)argv)+argc)))
+		if (!(tmp = (char *)get_fs_long(((unsigned long *)argv)+argc)))//取最后一个参数
 			panic("argc is wrong");
 		if (from_kmem == 1)
-			set_fs(old_fs);
+			set_fs(old_fs);//切回用户
 		len=0;		/* remember zero-padding */
 		do {
 			len++;
 		} while (get_fs_byte(tmp++));
 		if (p-len < 0) {	/* this shouldn't happen - 128kB */
-			set_fs(old_fs);
+			set_fs(old_fs);//切回用户
 			return 0;
 		}
+		// 拷贝一个参数
 		while (len) {
 			--p; --tmp; --len;
 			if (--offset < 0) {
 				offset = p % PAGE_SIZE;
 				if (from_kmem==2)
-					set_fs(old_fs);
+					set_fs(old_fs);//切回用户
 				if (!(pag = (char *) page[p/PAGE_SIZE]) &&
 				    !(pag = (char *) (page[p/PAGE_SIZE] =
 				      get_free_page()))) 
 					return 0;
 				if (from_kmem==2)
-					set_fs(new_fs);
+					set_fs(new_fs);//切回内核
 
 			}
 			*(pag + offset) = get_fs_byte(tmp);
@@ -148,9 +170,9 @@ static unsigned long copy_strings(int argc,char ** argv,unsigned long *page,
 	}
 	if (from_kmem==2)
 		set_fs(old_fs);
-	return p;
+	return p;//返回最新位置
 }
-
+// 
 static unsigned long change_ldt(unsigned long text_size,unsigned long * page)
 {
 	unsigned long code_limit,data_limit,code_base,data_base;
@@ -158,7 +180,7 @@ static unsigned long change_ldt(unsigned long text_size,unsigned long * page)
 
 	code_limit = text_size+PAGE_SIZE -1;
 	code_limit &= 0xFFFFF000;
-	data_limit = 0x4000000;
+	data_limit = 0x4000000;// 64MB
 	code_base = get_base(current->ldt[1]);
 	data_base = code_base;
 	set_base(current->ldt[1],code_base);
@@ -168,24 +190,28 @@ static unsigned long change_ldt(unsigned long text_size,unsigned long * page)
 /* make sure fs points to the NEW data segment */
 	__asm__("pushl $0x17\n\tpop %%fs"::);
 	data_base += data_limit;
+	// 把page中的数据段拷贝到新进程的data_base
 	for (i=MAX_ARG_PAGES-1 ; i>=0 ; i--) {
 		data_base -= PAGE_SIZE;
 		if (page[i])
 			put_page(page[i],data_base);
 	}
-	return data_limit;
+	return data_limit;// 返回数据段长度（包含栈 堆）
 }
 
 /*
  * 'do_execve()' executes a new program.
  */
+// eip是新程序的入口地址
+// tmp是参数数组的第一个参数的地址
+// filename是新程序的文件名
 int do_execve(unsigned long * eip,long tmp,char * filename,
 	char ** argv, char ** envp)
 {
 	struct m_inode * inode;
 	struct buffer_head * bh;
 	struct exec ex;
-	unsigned long page[MAX_ARG_PAGES];
+	unsigned long page[MAX_ARG_PAGES];//参数页
 	int i,argc,envc;
 	int e_uid, e_gid;
 	int retval;
@@ -207,22 +233,25 @@ restart_interp:
 		goto exec_error2;
 	}
 	i = inode->i_mode;
-	e_uid = (i & S_ISUID) ? inode->i_uid : current->euid;
-	e_gid = (i & S_ISGID) ? inode->i_gid : current->egid;
-	if (current->euid == inode->i_uid)
+	e_uid = (i & S_ISUID) ? inode->i_uid : current->euid;//用户id
+	e_gid = (i & S_ISGID) ? inode->i_gid : current->egid;//组id
+	if (current->euid == inode->i_uid)// 拥有者权限
 		i >>= 6;
-	else if (current->egid == inode->i_gid)
+	else if (current->egid == inode->i_gid)// 组权限
 		i >>= 3;
+	// 不可执行
 	if (!(i & 1) &&
 	    !((inode->i_mode & 0111) && suser())) {
 		retval = -ENOEXEC;
 		goto exec_error2;
 	}
+	// 读取文件头
 	if (!(bh = bread(inode->i_dev,inode->i_zone[0]))) {
 		retval = -EACCES;
 		goto exec_error2;
 	}
 	ex = *((struct exec *) bh->b_data);	/* read exec-header */
+	// 脚本文件
 	if ((bh->b_data[0] == '#') && (bh->b_data[1] == '!') && (!sh_bang)) {
 		/*
 		 * This section does the #! interpretation.
@@ -296,6 +325,7 @@ restart_interp:
 		goto restart_interp;
 	}
 	brelse(bh);
+	// 检查可执行文件格式
 	if (N_MAGIC(ex) != ZMAGIC || ex.a_trsize || ex.a_drsize ||
 		ex.a_text+ex.a_data+ex.a_bss>0x3000000 ||
 		inode->i_size < ex.a_text+ex.a_data+ex.a_syms+N_TXTOFF(ex)) {
@@ -307,6 +337,7 @@ restart_interp:
 		retval = -ENOEXEC;
 		goto exec_error2;
 	}
+	// 将参数和环境变量拷贝到page
 	if (!sh_bang) {
 		p = copy_strings(envc,envp,page,p,0);
 		p = copy_strings(argc,argv,page,p,0);
@@ -323,14 +354,16 @@ restart_interp:
 		current->sigaction[i].sa_handler = NULL;
 	for (i=0 ; i<NR_OPEN ; i++)
 		if ((current->close_on_exec>>i)&1)
-			sys_close(i);
+			sys_close(i);// 关闭所有在 close_on_exec 位图中被设置的文件描述符
 	current->close_on_exec = 0;
-	free_page_tables(get_base(current->ldt[1]),get_limit(0x0f));
-	free_page_tables(get_base(current->ldt[2]),get_limit(0x17));
+	free_page_tables(get_base(current->ldt[1]),get_limit(0x0f));// 释放旧的代码段
+	free_page_tables(get_base(current->ldt[2]),get_limit(0x17));// 释放旧的数据段
 	if (last_task_used_math == current)
 		last_task_used_math = NULL;
 	current->used_math = 0;
+	// 设置新进程的代码段和数据段（包含栈 堆）限长，最后p指向栈顶
 	p += change_ldt(ex.a_text,page)-MAX_ARG_PAGES*PAGE_SIZE;
+	// 构造指针表，最后p指向栈顶
 	p = (unsigned long) create_tables((char *)p,argc,envc);
 	current->brk = ex.a_bss +
 		(current->end_data = ex.a_data +

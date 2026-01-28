@@ -84,14 +84,14 @@ static int rw_memory(int rw, unsigned minor, char * buf, int count, off_t * pos)
 
 static crw_ptr crw_table[]={
 	NULL,		/* nodev */
-	rw_memory,	/* /dev/mem etc */
+	rw_memory,	/* /dev/mem etc */ // 内存设备
 	NULL,		/* /dev/fd */
 	NULL,		/* /dev/hd */
-	rw_ttyx,	/* /dev/ttyx */
-	rw_tty,		/* /dev/tty */
+	rw_ttyx,	/* /dev/ttyx */ // 终端设备
+	rw_tty,		/* /dev/tty */ // 控制台设备
 	NULL,		/* /dev/lp */
 	NULL};		/* unnamed pipes */
-
+// 字符设备读写函数
 int rw_char(int rw,int dev, char * buf, int count, off_t * pos)
 {
 	crw_ptr call_addr;

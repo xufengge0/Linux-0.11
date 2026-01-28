@@ -1,3 +1,4 @@
+// 从用户态内存取一个字节
 static inline unsigned char get_fs_byte(const char * addr)
 {
 	unsigned register char _v;
@@ -13,7 +14,7 @@ static inline unsigned short get_fs_word(const unsigned short *addr)
 	__asm__ ("movw %%fs:%1,%0":"=r" (_v):"m" (*addr));
 	return _v;
 }
-
+// 从用户空间读取一个unsigned long
 static inline unsigned long get_fs_long(const unsigned long *addr)
 {
 	unsigned long _v;
@@ -31,7 +32,7 @@ static inline void put_fs_word(short val,short * addr)
 {
 __asm__ ("movw %0,%%fs:%1"::"r" (val),"m" (*addr));
 }
-
+// 向用户空间写入一个unsigned long
 static inline void put_fs_long(unsigned long val,unsigned long * addr)
 {
 __asm__ ("movl %0,%%fs:%1"::"r" (val),"m" (*addr));

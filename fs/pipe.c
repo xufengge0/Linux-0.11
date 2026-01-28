@@ -15,10 +15,10 @@ int read_pipe(struct m_inode * inode, char * buf, int count)
 	int chars, size, read = 0;
 
 	while (count>0) {
-		while (!(size=PIPE_SIZE(*inode))) {
+		while (!(size=PIPE_SIZE(*inode))) {// 当前可读字节数为0时，等待写进程写入数据
 			wake_up(&inode->i_wait);
 			if (inode->i_count != 2) /* are there any writers? */
-				return read;
+				return read;// 没有写进程，直接返回已读取字节数
 			sleep_on(&inode->i_wait);
 		}
 		chars = PAGE_SIZE-PIPE_TAIL(*inode);
@@ -28,7 +28,7 @@ int read_pipe(struct m_inode * inode, char * buf, int count)
 			chars = size;
 		count -= chars;
 		read += chars;
-		size = PIPE_TAIL(*inode);
+		size = PIPE_TAIL(*inode);// 管道尾指针
 		PIPE_TAIL(*inode) += chars;
 		PIPE_TAIL(*inode) &= (PAGE_SIZE-1);
 		while (chars-->0)
@@ -43,7 +43,7 @@ int write_pipe(struct m_inode * inode, char * buf, int count)
 	int chars, size, written = 0;
 
 	while (count>0) {
-		while (!(size=(PAGE_SIZE-1)-PIPE_SIZE(*inode))) {
+		while (!(size=(PAGE_SIZE-1)-PIPE_SIZE(*inode))) {// 总的剩余可写空间为0，等待读进程读取数据
 			wake_up(&inode->i_wait);
 			if (inode->i_count != 2) { /* no readers */
 				current->signal |= (1<<(SIGPIPE-1));
@@ -51,7 +51,7 @@ int write_pipe(struct m_inode * inode, char * buf, int count)
 			}
 			sleep_on(&inode->i_wait);
 		}
-		chars = PAGE_SIZE-PIPE_HEAD(*inode);
+		chars = PAGE_SIZE-PIPE_HEAD(*inode);// 本次连续可写字节数（不发生环绕）
 		if (chars > count)
 			chars = count;
 		if (chars > size)

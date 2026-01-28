@@ -12,7 +12,7 @@
 #include <linux/mm.h>
 #include <asm/system.h>
 
-struct m_inode inode_table[NR_INODE]={{0,},};
+struct m_inode inode_table[NR_INODE]={{0,},};// 缓存池
 
 static void read_inode(struct m_inode * inode);
 static void write_inode(struct m_inode * inode);
@@ -39,7 +39,7 @@ static inline void unlock_inode(struct m_inode * inode)
 	inode->i_lock=0;
 	wake_up(&inode->i_wait);
 }
-
+// 失效指定设备的缓存池
 void invalidate_inodes(int dev)
 {
 	int i;
@@ -55,7 +55,7 @@ void invalidate_inodes(int dev)
 		}
 	}
 }
-
+// 同步缓存池中的所有i节点到磁盘
 void sync_inodes(void)
 {
 	int i;
@@ -68,7 +68,8 @@ void sync_inodes(void)
 			write_inode(inode);
 	}
 }
-
+// 把“文件的逻辑块号block”映射成“磁盘物理块号”，
+// 如果 create=1，在映射不存在时会顺便分配磁盘块。
 static int _bmap(struct m_inode * inode,int block,int create)
 {
 	struct buffer_head * bh;
@@ -76,7 +77,7 @@ static int _bmap(struct m_inode * inode,int block,int create)
 
 	if (block<0)
 		panic("_bmap: block<0");
-	if (block >= 7+512+512*512)
+	if (block >= 7+512+512*512) // 文件大小不能超过256M
 		panic("_bmap: block>big");
 	if (block<7) {
 		if (create && !inode->i_zone[block])
@@ -88,7 +89,7 @@ static int _bmap(struct m_inode * inode,int block,int create)
 	}
 	block -= 7;
 	if (block<512) {
-		if (create && !inode->i_zone[7])
+		if (create && !inode->i_zone[7])// i_zone[7] 存的是“装着 512 个数据块号的块”
 			if ((inode->i_zone[7]=new_block(inode->i_dev))) {
 				inode->i_dirt=1;
 				inode->i_ctime=CURRENT_TIME;
@@ -114,9 +115,9 @@ static int _bmap(struct m_inode * inode,int block,int create)
 		}
 	if (!inode->i_zone[8])
 		return 0;
-	if (!(bh=bread(inode->i_dev,inode->i_zone[8])))
+	if (!(bh=bread(inode->i_dev,inode->i_zone[8])))//读取一级指针
 		return 0;
-	i = ((unsigned short *)bh->b_data)[block>>9];
+	i = ((unsigned short *)bh->b_data)[block>>9];//block / 512
 	if (create && !i)
 		if ((i=new_block(inode->i_dev))) {
 			((unsigned short *) (bh->b_data))[block>>9]=i;
@@ -125,9 +126,9 @@ static int _bmap(struct m_inode * inode,int block,int create)
 	brelse(bh);
 	if (!i)
 		return 0;
-	if (!(bh=bread(inode->i_dev,i)))
+	if (!(bh=bread(inode->i_dev,i)))//读取二级指针
 		return 0;
-	i = ((unsigned short *)bh->b_data)[block&511];
+	i = ((unsigned short *)bh->b_data)[block&511];//block % 512
 	if (create && !i)
 		if ((i=new_block(inode->i_dev))) {
 			((unsigned short *) (bh->b_data))[block&511]=i;
@@ -136,17 +137,17 @@ static int _bmap(struct m_inode * inode,int block,int create)
 	brelse(bh);
 	return i;
 }
-
+// 把“文件的逻辑块号block”映射成“磁盘物理块号”，如果不存在则返回0
 int bmap(struct m_inode * inode,int block)
 {
 	return _bmap(inode,block,0);
 }
-
+// 创建一个新的逻辑块（如果不存在），并返回其物理块号
 int create_block(struct m_inode * inode, int block)
 {
 	return _bmap(inode,block,1);
 }
-		
+// i节点引用计数递减、脏数据写回
 void iput(struct m_inode * inode)
 {
 	if (!inode)
@@ -168,8 +169,8 @@ void iput(struct m_inode * inode)
 		inode->i_count--;
 		return;
 	}
-	if (S_ISBLK(inode->i_mode)) {
-		sync_dev(inode->i_zone[0]);
+	if (S_ISBLK(inode->i_mode)) { // 是块设备
+		sync_dev(inode->i_zone[0]);// 第一个是设备号
 		wait_on_inode(inode);
 	}
 repeat:
@@ -177,9 +178,9 @@ repeat:
 		inode->i_count--;
 		return;
 	}
-	if (!inode->i_nlinks) {
-		truncate(inode);
-		free_inode(inode);
+	if (!inode->i_nlinks) { // 链接数为0
+		truncate(inode); // 释放文件占用的逻辑块
+		free_inode(inode); // 释放i节点
 		return;
 	}
 	if (inode->i_dirt) {
@@ -190,7 +191,7 @@ repeat:
 	inode->i_count--;
 	return;
 }
-
+// 从inode缓存池取一个空的i节点
 struct m_inode * get_empty_inode(void)
 {
 	struct m_inode * inode;
@@ -201,7 +202,7 @@ struct m_inode * get_empty_inode(void)
 		inode = NULL;
 		for (i = NR_INODE; i ; i--) {
 			if (++last_inode >= inode_table + NR_INODE)
-				last_inode = inode_table;
+				last_inode = inode_table;//循环遍历i节点表
 			if (!last_inode->i_count) {
 				inode = last_inode;
 				if (!inode->i_dirt && !inode->i_lock)
@@ -240,14 +241,14 @@ struct m_inode * get_pipe_inode(void)
 	inode->i_pipe = 1;
 	return inode;
 }
-
+// 获取指定设备和i节点号的inode
 struct m_inode * iget(int dev,int nr)
 {
 	struct m_inode * inode, * empty;
 
 	if (!dev)
 		panic("iget with dev==0");
-	empty = get_empty_inode();
+	empty = get_empty_inode();//从缓存池取一个空位
 	inode = inode_table;
 	while (inode < NR_INODE+inode_table) {
 		if (inode->i_dev != dev || inode->i_num != nr) {
@@ -260,7 +261,7 @@ struct m_inode * iget(int dev,int nr)
 			continue;
 		}
 		inode->i_count++;
-		if (inode->i_mount) {
+		if (inode->i_mount) {// 是挂载点
 			int i;
 
 			for (i = 0 ; i<NR_SUPER ; i++)
@@ -273,16 +274,16 @@ struct m_inode * iget(int dev,int nr)
 				return inode;
 			}
 			iput(inode);
-			dev = super_block[i].s_dev;
-			nr = ROOT_INO;
-			inode = inode_table;
+			dev = super_block[i].s_dev;// 挂载点的设备号
+			nr = ROOT_INO;// 挂载点根
+			inode = inode_table;// 重新遍历i节点表
 			continue;
 		}
-		if (empty)
+		if (empty)//空位释放
 			iput(empty);
-		return inode;
+		return inode;// 缓存池找到i节点
 	}
-	if (!empty)
+	if (!empty)// 缓存池中没有空位
 		return (NULL);
 	inode=empty;
 	inode->i_dev = dev;
@@ -290,7 +291,7 @@ struct m_inode * iget(int dev,int nr)
 	read_inode(inode);
 	return inode;
 }
-
+// 从磁盘读取i节点到内存中
 static void read_inode(struct m_inode * inode)
 {
 	struct super_block * sb;
@@ -310,7 +311,7 @@ static void read_inode(struct m_inode * inode)
 	brelse(bh);
 	unlock_inode(inode);
 }
-
+// 写i节点到磁盘
 static void write_inode(struct m_inode * inode)
 {
 	struct super_block * sb;

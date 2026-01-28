@@ -99,8 +99,8 @@ struct task_struct {
 	unsigned short umask;
 	struct m_inode * pwd;
 	struct m_inode * root;
-	struct m_inode * executable;
-	unsigned long close_on_exec;
+	struct m_inode * executable;// 当前进程正在执行的那个 二进制可执行文件
+	unsigned long close_on_exec;// 资源位图
 	struct file * filp[NR_OPEN];
 /* ldt for this task 0 - zero 1 - cs 2 - ds&ss */
 	struct desc_struct ldt[3];

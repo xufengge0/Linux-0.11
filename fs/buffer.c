@@ -35,13 +35,13 @@ struct buffer_head * hash_table[NR_HASH];
 static struct buffer_head * free_list;
 static struct task_struct * buffer_wait = NULL;
 int NR_BUFFERS = 0;
-
+// 等待缓冲区解锁（如果缓冲区被锁定）
 static inline void wait_on_buffer(struct buffer_head * bh)
 {
-	cli();
+	cli();//禁止 CPU 响应中断
 	while (bh->b_lock)
 		sleep_on(&bh->b_wait);
-	sti();
+	sti();//恢复中断响应
 }
 
 int sys_sync(void)
@@ -58,7 +58,7 @@ int sys_sync(void)
 	}
 	return 0;
 }
-
+//将指定块设备 dev 上的所有脏缓冲区和相关 inode 的修改内容强制写回磁盘
 int sync_dev(int dev)
 {
 	int i;
@@ -72,7 +72,7 @@ int sync_dev(int dev)
 		if (bh->b_dev == dev && bh->b_dirt)
 			ll_rw_block(WRITE,bh);
 	}
-	sync_inodes();
+	sync_inodes();//避免“元数据领先数据”的经典灾难
 	bh = start_buffer;
 	for (i=0 ; i<NR_BUFFERS ; i++,bh++) {
 		if (bh->b_dev != dev)
@@ -165,7 +165,7 @@ static inline void insert_into_queues(struct buffer_head * bh)
 	hash(bh->b_dev,bh->b_blocknr) = bh;
 	bh->b_next->b_prev = bh;
 }
-
+// 从哈希表中查找指定设备和块号的缓冲区
 static struct buffer_head * find_buffer(int dev, int block)
 {		
 	struct buffer_head * tmp;
@@ -205,7 +205,10 @@ struct buffer_head * get_hash_table(int dev, int block)
  *
  * The algoritm is changed: hopefully better, and an elusive bug removed.
  */
+// 计算缓冲区的“不良度”，用于选择缓存替换策略 
+// 不良度 = 脏位 * 2 + 锁位
 #define BADNESS(bh) (((bh)->b_dirt<<1)+(bh)->b_lock)
+// 从哈希表中查找指定设备和块号的缓冲区
 struct buffer_head * getblk(int dev,int block)
 {
 	struct buffer_head * tmp, * bh;
@@ -217,7 +220,7 @@ repeat:
 	do {
 		if (tmp->b_count)
 			continue;
-		if (!bh || BADNESS(tmp)<BADNESS(bh)) {
+		if (!bh || BADNESS(tmp)<BADNESS(bh)) {//首次运行时，bh为NULL，所以会选择第一个buffer
 			bh = tmp;
 			if (!BADNESS(tmp))
 				break;
@@ -252,7 +255,7 @@ repeat:
 	insert_into_queues(bh);
 	return bh;
 }
-
+// 减少引用计数
 void brelse(struct buffer_head * buf)
 {
 	if (!buf)
@@ -267,15 +270,16 @@ void brelse(struct buffer_head * buf)
  * bread() reads a specified block and returns the buffer that contains
  * it. It returns NULL if the block was unreadable.
  */
+// 返回最新数据
 struct buffer_head * bread(int dev,int block)
 {
 	struct buffer_head * bh;
 
 	if (!(bh=getblk(dev,block)))
 		panic("bread: getblk returned NULL\n");
-	if (bh->b_uptodate)
+	if (bh->b_uptodate)//如果缓冲区已经是最新的，直接返回
 		return bh;
-	ll_rw_block(READ,bh);
+	ll_rw_block(READ,bh);// 读取块
 	wait_on_buffer(bh);
 	if (bh->b_uptodate)
 		return bh;
@@ -322,6 +326,7 @@ void bread_page(unsigned long address,int dev,int b[4])
  * blocks for reading as well. End the argument list with a negative
  * number.
  */
+//读取第一个块并预读其他块
 struct buffer_head * breada(int dev,int first, ...)
 {
 	va_list args;

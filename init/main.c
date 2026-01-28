@@ -75,6 +75,7 @@ inb_p(0x71); \
 
 #define BCD_TO_BIN(val) ((val)=((val)&15) + ((val)>>4)*10)
 
+// 从硬件获取时间并初始化
 static void time_init(void)
 {
 	struct tm time;
@@ -139,7 +140,7 @@ void main(void)		/* This really IS void, no error here. */
 	sti();
 	move_to_user_mode();
 	if (!fork()) {		/* we count on this going ok */
-		init();
+		init(); // 1号进程用户态执行init
 	}
 /*
  *   NOTE!!   For any other task 'pause()' would mean we have to get a

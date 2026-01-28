@@ -13,8 +13,8 @@
 
 int block_write(int dev, long * pos, char * buf, int count)
 {
-	int block = *pos >> BLOCK_SIZE_BITS;
-	int offset = *pos & (BLOCK_SIZE-1);
+	int block = *pos >> BLOCK_SIZE_BITS;//计算块号
+	int offset = *pos & (BLOCK_SIZE-1);//计算块内偏移量
 	int chars;
 	int written = 0;
 	struct buffer_head * bh;
@@ -37,7 +37,7 @@ int block_write(int dev, long * pos, char * buf, int count)
 		written += chars;
 		count -= chars;
 		while (chars-->0)
-			*(p++) = get_fs_byte(buf++);
+			*(p++) = get_fs_byte(buf++);//从用户空间安全读取一个字节,并将其存储到缓冲区p
 		bh->b_dirt = 1;
 		brelse(bh);
 	}

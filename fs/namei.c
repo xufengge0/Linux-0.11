@@ -37,6 +37,7 @@
  * I don't know if we should look at just the euid or both euid and
  * uid, but that should be easily changed.
  */
+// 检查指定inode是否允许当前进程根据mask进行操作（读、写、执行），0表示不允许，1表示允许
 static int permission(struct m_inode * inode,int mask)
 {
 	int mode = inode->i_mode;
@@ -60,6 +61,7 @@ static int permission(struct m_inode * inode,int mask)
  *
  * NOTE! unlike strncmp, match returns 1 for success, 0 for failure.
  */
+//判断目录项 de 的文件名是否与 name（长度len）完全匹配
 static int match(int len,const char * name,struct dir_entry * de)
 {
 	register int same ;
@@ -88,6 +90,7 @@ static int match(int len,const char * name,struct dir_entry * de)
  * This also takes care of the few special cases due to '..'-traversal
  * over a pseudo-root and a mount point.
  */
+// 在目录dir中查找名为name的目录项，返回目录项缓存块bh和目录项结构体
 static struct buffer_head * find_entry(struct m_inode ** dir,
 	const char * name, int namelen, struct dir_entry ** res_dir)
 {
@@ -104,6 +107,7 @@ static struct buffer_head * find_entry(struct m_inode ** dir,
 	if (namelen > NAME_LEN)
 		namelen = NAME_LEN;
 #endif
+	// 计算目录dir的最大存储目录项数
 	entries = (*dir)->i_size / (sizeof (struct dir_entry));
 	*res_dir = NULL;
 	if (!namelen)
@@ -111,9 +115,10 @@ static struct buffer_head * find_entry(struct m_inode ** dir,
 /* check for '..', as we might have to do some "magic" for it */
 	if (namelen==2 && get_fs_byte(name)=='.' && get_fs_byte(name+1)=='.') {
 /* '..' in a pseudo-root results in a faked '.' (just change namelen) */
+		// 伪根目录下的'..'返回'.'目录项
 		if ((*dir) == current->root)
 			namelen=1;
-		else if ((*dir)->i_num == ROOT_INO) {
+		else if ((*dir)->i_num == ROOT_INO) {//挂载点下的'..'
 /* '..' over a mount-point results in 'dir' being exchanged for the mounted
    directory-inode. NOTE! We set mounted, so that we can iput the new dir */
 			sb=get_super((*dir)->i_dev);
@@ -162,6 +167,7 @@ static struct buffer_head * find_entry(struct m_inode ** dir,
  * may not sleep between calling this and putting something into
  * the entry, as someone else might have used it while you slept.
  */
+// 在目录dir中新增一个目录项，返回目录项缓存块bh和目录项结构体
 static struct buffer_head * add_entry(struct m_inode * dir,
 	const char * name, int namelen, struct dir_entry ** res_dir)
 {
@@ -186,6 +192,7 @@ static struct buffer_head * add_entry(struct m_inode * dir,
 	i = 0;
 	de = (struct dir_entry *) bh->b_data;
 	while (1) {
+		// 扫描到块末尾，创建新块
 		if ((char *)de >= BLOCK_SIZE+bh->b_data) {
 			brelse(bh);
 			bh = NULL;
@@ -198,12 +205,14 @@ static struct buffer_head * add_entry(struct m_inode * dir,
 			}
 			de = (struct dir_entry *) bh->b_data;
 		}
+		// 扫描到末尾未找到空目录项
 		if (i*sizeof(struct dir_entry) >= dir->i_size) {
 			de->inode=0;
 			dir->i_size = (i+1)*sizeof(struct dir_entry);
 			dir->i_dirt = 1;
 			dir->i_ctime = CURRENT_TIME;
 		}
+		// 找到第一个inode=0的空目录项
 		if (!de->inode) {
 			dir->i_mtime = CURRENT_TIME;
 			for (i=0; i < NAME_LEN ; i++)
@@ -225,6 +234,7 @@ static struct buffer_head * add_entry(struct m_inode * dir,
  * Getdir traverses the pathname until it hits the topmost directory.
  * It returns NULL on failure.
  */
+//解析一个路径，返回该路径的父目录 inode
 static struct m_inode * get_dir(const char * pathname)
 {
 	char c;
@@ -238,10 +248,11 @@ static struct m_inode * get_dir(const char * pathname)
 		panic("No root inode");
 	if (!current->pwd || !current->pwd->i_count)
 		panic("No cwd inode");
+	// 路径以'/'开头，返回根目录 inode
 	if ((c=get_fs_byte(pathname))=='/') {
 		inode = current->root;
 		pathname++;
-	} else if (c)
+	} else if (c) // 路径不以'/'开头，当前目录 inode
 		inode = current->pwd;
 	else
 		return NULL;	/* empty name is bad */
@@ -254,8 +265,9 @@ static struct m_inode * get_dir(const char * pathname)
 		}
 		for(namelen=0;(c=get_fs_byte(pathname++))&&(c!='/');namelen++)
 			/* nothing */ ;
-		if (!c)
+		if (!c) // 路径结束，返回当前目录 inode
 			return inode;
+	    // c为‘/’则进入下一级目录
 		if (!(bh = find_entry(&inode,thisname,namelen,&de))) {
 			iput(inode);
 			return NULL;
@@ -275,6 +287,7 @@ static struct m_inode * get_dir(const char * pathname)
  * dir_namei() returns the inode of the directory of the
  * specified name, and the name within that directory.
  */
+// 解析一个路径，返回该最后路径的名称和长度、父目录 inode
 static struct m_inode * dir_namei(const char * pathname,
 	int * namelen, const char ** name)
 {
@@ -300,6 +313,7 @@ static struct m_inode * dir_namei(const char * pathname,
  * Open, link etc use their own routines, but this is enough for things
  * like 'chmod' etc.
  */
+// 解析一个路径，返回该路径的 inode
 struct m_inode * namei(const char * pathname)
 {
 	const char * basename;
@@ -334,6 +348,9 @@ struct m_inode * namei(const char * pathname)
  *
  * namei for open - this is in fact almost the whole open-routine.
  */
+// 解析一个路径，返回该路径的 inode；flag：open()的标志，mode：创建文件时的权限
+// 成功返回 0，失败返回 -errno
+// open() 系统调用
 int open_namei(const char * pathname, int flag, int mode,
 	struct m_inode ** res_inode)
 {
@@ -347,6 +364,7 @@ int open_namei(const char * pathname, int flag, int mode,
 		flag |= O_WRONLY;
 	mode &= 0777 & ~current->umask;
 	mode |= I_REGULAR;
+	// 找到父目录 inode
 	if (!(dir = dir_namei(pathname,&namelen,&basename)))
 		return -ENOENT;
 	if (!namelen) {			/* special case: '/usr/' etc */
@@ -358,6 +376,7 @@ int open_namei(const char * pathname, int flag, int mode,
 		return -EISDIR;
 	}
 	bh = find_entry(&dir,basename,namelen,&de);
+	// 创建
 	if (!bh) {
 		if (!(flag & O_CREAT)) {
 			iput(dir);
@@ -408,7 +427,9 @@ int open_namei(const char * pathname, int flag, int mode,
 	*res_inode = inode;
 	return 0;
 }
-
+// 创建一个新的文件或设备节点；mode：文件类型和权限，dev：设备号
+// 成功返回 0，失败返回 -errno
+// mknod() 创建字符设备或块设备文件，通过主设备号和次设备号把文件系统中的 inode 绑定到内核中的设备驱动。
 int sys_mknod(const char * filename, int mode, int dev)
 {
 	const char * basename;
@@ -435,6 +456,7 @@ int sys_mknod(const char * filename, int mode, int dev)
 		iput(dir);
 		return -EEXIST;
 	}
+	// 创建新的 inode
 	inode = new_inode(dir->i_dev);
 	if (!inode) {
 		iput(dir);
@@ -459,7 +481,9 @@ int sys_mknod(const char * filename, int mode, int dev)
 	brelse(bh);
 	return 0;
 }
-
+// 创建一个目录；pathname：目录路径，mode：目录权限
+// 成功返回 0，失败返回 -errno
+// mkdir() 系统调用
 int sys_mkdir(const char * pathname, int mode)
 {
 	const char * basename;
@@ -491,7 +515,7 @@ int sys_mkdir(const char * pathname, int mode)
 		iput(dir);
 		return -ENOSPC;
 	}
-	inode->i_size = 32;
+	inode->i_size = 32;// 目录大小为 32
 	inode->i_dirt = 1;
 	inode->i_mtime = inode->i_atime = CURRENT_TIME;
 	if (!(inode->i_zone[0]=new_block(inode->i_dev))) {
@@ -508,10 +532,12 @@ int sys_mkdir(const char * pathname, int mode)
 		iput(inode);
 		return -ERROR;
 	}
+	// 第一个目录项为 "."
 	de = (struct dir_entry *) dir_block->b_data;
 	de->inode=inode->i_num;
 	strcpy(de->name,".");
 	de++;
+	// 第二个目录项为 ".."
 	de->inode = dir->i_num;
 	strcpy(de->name,"..");
 	inode->i_nlinks = 2;
@@ -717,7 +743,9 @@ int sys_unlink(const char * name)
 	iput(dir);
 	return 0;
 }
-
+// 创建一个硬链接；oldname：原文件名，newname：新文件名
+// 成功返回 0，失败返回 -errno
+// link() 系统调用 给已存在的文件创建一个新的dir_entry
 int sys_link(const char * oldname, const char * newname)
 {
 	struct dir_entry * de;

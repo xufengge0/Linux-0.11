@@ -134,7 +134,10 @@ int sys_chown(const char * filename,int uid,int gid)
 	iput(inode);
 	return 0;
 }
-
+// 打开文件
+// filename: 文件名
+// flag: 打开标志位
+// mode: 文件权限
 int sys_open(const char * filename,int flag,int mode)
 {
 	struct m_inode * inode;

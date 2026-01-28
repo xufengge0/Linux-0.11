@@ -19,12 +19,13 @@ int sync_dev(int dev);
 void wait_for_keypress(void);
 
 /* set_bit uses setb, as gas doesn't recognize setc */
+// 检查指定addr的bitnr位是否为1
 #define set_bit(bitnr,addr) ({ \
 register int __res ; \
 __asm__("bt %2,%3;setb %%al":"=a" (__res):"a" (0),"r" (bitnr),"m" (*(addr))); \
 __res; })
 
-struct super_block super_block[NR_SUPER];
+struct super_block super_block[NR_SUPER]; // 存储文件系统的超级块数组
 /* this is initialized in init/main.c */
 int ROOT_DEV = 0;
 
@@ -36,7 +37,7 @@ static void lock_super(struct super_block * sb)
 	sb->s_lock = 1;
 	sti();
 }
-
+// 解锁超级块
 static void free_super(struct super_block * sb)
 {
 	cli();
@@ -52,7 +53,7 @@ static void wait_on_super(struct super_block * sb)
 		sleep_on(&(sb->s_wait));
 	sti();
 }
-
+// 从内存获取指定dev的超级块
 struct super_block * get_super(int dev)
 {
 	struct super_block * s;
@@ -70,7 +71,7 @@ struct super_block * get_super(int dev)
 			s++;
 	return NULL;
 }
-
+// 释放指定dev的超级块，将超级块的设备号设为0，释放逻辑块位图和i节点位图
 void put_super(int dev)
 {
 	struct super_block * sb;
@@ -96,7 +97,7 @@ void put_super(int dev)
 	free_super(sb);
 	return;
 }
-
+// 读取指定dev的超级块 从磁盘读取超级块到内存
 static struct super_block * read_super(int dev)
 {
 	struct super_block * s;
@@ -121,7 +122,7 @@ static struct super_block * read_super(int dev)
 	s->s_rd_only = 0;
 	s->s_dirt = 0;
 	lock_super(s);
-	if (!(bh = bread(dev,1))) {
+	if (!(bh = bread(dev,1))) {// 读取超级块到内存
 		s->s_dev=0;
 		free_super(s);
 		return NULL;
@@ -139,12 +140,12 @@ static struct super_block * read_super(int dev)
 	for (i=0;i<Z_MAP_SLOTS;i++)
 		s->s_zmap[i] = NULL;
 	block=2;
-	for (i=0 ; i < s->s_imap_blocks ; i++)
+	for (i=0 ; i < s->s_imap_blocks ; i++)// 读取i节点位图到内存
 		if ((s->s_imap[i]=bread(dev,block)))
 			block++;
 		else
 			break;
-	for (i=0 ; i < s->s_zmap_blocks ; i++)
+	for (i=0 ; i < s->s_zmap_blocks ; i++)// 读取逻辑块位图到内存
 		if ((s->s_zmap[i]=bread(dev,block)))
 			block++;
 		else
@@ -158,12 +159,12 @@ static struct super_block * read_super(int dev)
 		free_super(s);
 		return NULL;
 	}
-	s->s_imap[0]->b_data[0] |= 1;
-	s->s_zmap[0]->b_data[0] |= 1;
+	s->s_imap[0]->b_data[0] |= 1;// 标记i节点位图第0位为1, 表示i节点位图第0位已被使用
+	s->s_zmap[0]->b_data[0] |= 1;// 标记逻辑块位图第0位为1, 表示逻辑块位图第0位已被使用
 	free_super(s);
 	return s;
 }
-
+// 卸载指定dev_name的文件系统
 int sys_umount(char * dev_name)
 {
 	struct m_inode * inode;
@@ -185,7 +186,7 @@ int sys_umount(char * dev_name)
 	if (!sb->s_imount->i_mount)
 		printk("Mounted inode has i_mount=0\n");
 	for (inode=inode_table+0 ; inode<inode_table+NR_INODE ; inode++)
-		if (inode->i_dev==dev && inode->i_count)
+		if (inode->i_dev==dev && inode->i_count)// 检查是否有进程使用该文件系统
 				return -EBUSY;
 	sb->s_imount->i_mount=0;
 	iput(sb->s_imount);
@@ -196,7 +197,7 @@ int sys_umount(char * dev_name)
 	sync_dev(dev);
 	return 0;
 }
-
+// 挂载指定dev_name的文件系统到指定dir_name，rw_flag为0表示只读，1表示读写
 int sys_mount(char * dev_name, char * dir_name, int rw_flag)
 {
 	struct m_inode * dev_i, * dir_i;
@@ -238,7 +239,7 @@ int sys_mount(char * dev_name, char * dir_name, int rw_flag)
 	dir_i->i_dirt=1;		/* NOTE! we don't iput(dir_i) */
 	return 0;			/* we do that in umount */
 }
-
+// 挂载根文件系统
 void mount_root(void)
 {
 	int i,free;

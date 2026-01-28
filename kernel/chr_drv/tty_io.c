@@ -226,7 +226,10 @@ void copy_to_cooked(struct tty_struct * tty)
 	}
 	wake_up(&tty->secondary.proc_list);
 }
-
+// 从指定的终端通道读取数据
+// channel: 终端通道号 0 1 2
+// buf: 存储读取数据的缓冲区
+// nr: 要读取的字节数
 int tty_read(unsigned channel, char * buf, int nr)
 {
 	struct tty_struct * tty;

@@ -21,7 +21,10 @@ extern int file_read(struct m_inode * inode, struct file * filp,
 		char * buf, int count);
 extern int file_write(struct m_inode * inode, struct file * filp,
 		char * buf, int count);
-
+// 系统调用：lseek - 改变文件指针位置
+// origin: 0 - 从文件开始位置偏移 offset 个字节
+//         1 - 从当前文件指针位置偏移 offset 个字节
+//         2 - 从文件末尾位置偏移 offset 个字节
 int sys_lseek(unsigned int fd,off_t offset, int origin)
 {
 	struct file * file;

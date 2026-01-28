@@ -54,9 +54,11 @@ void buffer_init(long buffer_end);
 
 #define INODES_PER_BLOCK ((BLOCK_SIZE)/(sizeof (struct d_inode)))
 #define DIR_ENTRIES_PER_BLOCK ((BLOCK_SIZE)/(sizeof (struct dir_entry)))
-
+// 写指针
 #define PIPE_HEAD(inode) ((inode).i_zone[0])
+// 读指针
 #define PIPE_TAIL(inode) ((inode).i_zone[1])
+// 可读字节数 = （管道头指针 - 管道尾指针）% PAGE_SIZE
 #define PIPE_SIZE(inode) ((PIPE_HEAD(inode)-PIPE_TAIL(inode))&(PAGE_SIZE-1))
 #define PIPE_EMPTY(inode) (PIPE_HEAD(inode)==PIPE_TAIL(inode))
 #define PIPE_FULL(inode) (PIPE_SIZE(inode)==(PAGE_SIZE-1))
@@ -69,7 +71,7 @@ struct buffer_head {
 	char * b_data;			/* pointer to data block (1024 bytes) */
 	unsigned long b_blocknr;	/* block number */
 	unsigned short b_dev;		/* device (0 = free) */
-	unsigned char b_uptodate;
+	unsigned char b_uptodate;//buffer中的数据是否“可信” 最新的
 	unsigned char b_dirt;		/* 0-clean,1-dirty */
 	unsigned char b_count;		/* users using this block */
 	unsigned char b_lock;		/* 0 - ok, 1 -locked */
@@ -79,7 +81,7 @@ struct buffer_head {
 	struct buffer_head * b_prev_free;
 	struct buffer_head * b_next_free;
 };
-
+// 磁盘上的i节点
 struct d_inode {
 	unsigned short i_mode;
 	unsigned short i_uid;
@@ -89,53 +91,53 @@ struct d_inode {
 	unsigned char i_nlinks;
 	unsigned short i_zone[9];
 };
-
+// 内存中的i节点
 struct m_inode {
-	unsigned short i_mode;
-	unsigned short i_uid;
-	unsigned long i_size;
-	unsigned long i_mtime;
-	unsigned char i_gid;
-	unsigned char i_nlinks;
-	unsigned short i_zone[9];
+	unsigned short i_mode;//文件类型和权限
+	unsigned short i_uid;//用户ID
+	unsigned long i_size;//文件大小
+	unsigned long i_mtime;//最后修改时间
+	unsigned char i_gid;//组ID
+	unsigned char i_nlinks;//链接数
+	unsigned short i_zone[9];// 
 /* these are in memory also */
 	struct task_struct * i_wait;
-	unsigned long i_atime;
-	unsigned long i_ctime;
-	unsigned short i_dev;
-	unsigned short i_num;
-	unsigned short i_count;
+	unsigned long i_atime;//最后访问时间
+	unsigned long i_ctime;//i节点最后修改时间
+	unsigned short i_dev;//设备号
+	unsigned short i_num;//i节点号
+	unsigned short i_count;//引用计数
 	unsigned char i_lock;
 	unsigned char i_dirt;
 	unsigned char i_pipe;
-	unsigned char i_mount;
-	unsigned char i_seek;
-	unsigned char i_update;
+	unsigned char i_mount;//是否被挂载
+	unsigned char i_seek;//是否需要seek操作
+	unsigned char i_update;//是否需要更新到磁盘
 };
 
 struct file {
-	unsigned short f_mode;
-	unsigned short f_flags;
-	unsigned short f_count;
-	struct m_inode * f_inode;
-	off_t f_pos;
+	unsigned short f_mode;// 文件类型和属性
+	unsigned short f_flags;// 打开方式
+	unsigned short f_count;//引用计数
+	struct m_inode * f_inode;// 对应的inode节点
+	off_t f_pos;// 文件当前读写位置
 };
 
 struct super_block {
-	unsigned short s_ninodes;
-	unsigned short s_nzones;
-	unsigned short s_imap_blocks;
-	unsigned short s_zmap_blocks;
-	unsigned short s_firstdatazone;
-	unsigned short s_log_zone_size;
+	unsigned short s_ninodes;//inode数
+	unsigned short s_nzones;//逻辑块数
+	unsigned short s_imap_blocks;//inode位图的块数
+	unsigned short s_zmap_blocks;//逻辑块位图的块数
+	unsigned short s_firstdatazone;//第一个逻辑块块号
+	unsigned short s_log_zone_size;//每个数据块的大小（以2为底的指数）
 	unsigned long s_max_size;
 	unsigned short s_magic;
 /* These are only in memory */
-	struct buffer_head * s_imap[8];
-	struct buffer_head * s_zmap[8];
-	unsigned short s_dev;
-	struct m_inode * s_isup;
-	struct m_inode * s_imount;
+	struct buffer_head * s_imap[8];//inode位图
+	struct buffer_head * s_zmap[8];//逻辑块位图
+	unsigned short s_dev;//设备号
+	struct m_inode * s_isup;//根目录的inode
+	struct m_inode * s_imount;//文件系统被安装的inode
 	unsigned long s_time;
 	struct task_struct * s_wait;
 	unsigned char s_lock;

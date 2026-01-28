@@ -98,7 +98,7 @@ system_call:
 	jne reschedule
 	cmpl $0,counter(%eax)		# counter
 	je reschedule
-ret_from_sys_call:
+ret_from_sys_call:	//是Linux0.11的“信号闸门”，在返回用户态前，选择一个未阻塞信号
 	movl current,%eax		# task[0] cannot have signals
 	cmpl task,%eax
 	je 3f

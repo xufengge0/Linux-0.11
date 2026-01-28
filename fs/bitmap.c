@@ -9,19 +9,19 @@
 
 #include <linux/sched.h>
 #include <linux/kernel.h>
-
+// 清空给定地址后的BLOCK_SIZE字节
 #define clear_block(addr) \
 __asm__ __volatile__ ("cld\n\t" \
 	"rep\n\t" \
 	"stosl" \
 	::"a" (0),"c" (BLOCK_SIZE/4),"D" ((long) (addr)))
-
+// 设置给定地址的第nr位为1
 #define set_bit(nr,addr) ({\
 register int res ; \
 __asm__ __volatile__("btsl %2,%3\n\tsetb %%al": \
 "=a" (res):"0" (0),"r" (nr),"m" (*(addr))); \
 res;})
-
+// 清除给定地址的第nr位
 #define clear_bit(nr,addr) ({\
 register int res ; \
 __asm__ __volatile__("btrl %2,%3\n\tsetnb %%al": \
@@ -43,7 +43,7 @@ __asm__ __volatile__ ("cld\n" \
 	"3:" \
 	:"=c" (__res):"c" (0),"S" (addr)); \
 __res;})
-
+// 释放给定设备的逻辑块，并清除逻辑块位图中的第 block 位
 void free_block(int dev, int block)
 {
 	struct super_block * sb;
@@ -60,8 +60,8 @@ void free_block(int dev, int block)
 				dev,block,bh->b_count);
 			return;
 		}
-		bh->b_dirt=0;
-		bh->b_uptodate=0;
+		bh->b_dirt=0;//？
+		bh->b_uptodate=0;//？
 		brelse(bh);
 	}
 	block -= sb->s_firstdatazone - 1 ;
@@ -71,7 +71,8 @@ void free_block(int dev, int block)
 	}
 	sb->s_zmap[block/8192]->b_dirt = 1;
 }
-
+// 分配新的逻辑块，并设置逻辑块位图中的对应位，
+// 并返回新逻辑块的逻辑块号。
 int new_block(int dev)
 {
 	struct buffer_head * bh;
@@ -103,7 +104,7 @@ int new_block(int dev)
 	brelse(bh);
 	return j;
 }
-
+// 释放给定i节点，并清除i节点位图中的第 inode->i_num 位
 void free_inode(struct m_inode * inode)
 {
 	struct super_block * sb;
@@ -149,11 +150,11 @@ struct m_inode * new_inode(int dev)
 		if ((bh=sb->s_imap[i]))
 			if ((j=find_first_zero(bh->b_data))<8192)
 				break;
-	if (!bh || j >= 8192 || j+i*8192 > sb->s_ninodes) {
+	if (!bh || j >= 8192 || j+i*8192 > sb->s_ninodes) { // 没有找到空闲i节点
 		iput(inode);
 		return NULL;
 	}
-	if (set_bit(j,bh->b_data))
+	if (set_bit(j,bh->b_data)) // 设置i节点位图中的第 j 位为1
 		panic("new_inode: bit already set");
 	bh->b_dirt = 1;
 	inode->i_count=1;
